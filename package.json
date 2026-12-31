@@ -1,0 +1,10 @@
+{
+  "name": "tank-battle-web",
+  "version": "1.0.0",
+  "description": "Classic retro Tank Battle arcade web game (zero dependencies, HTML5 Canvas 2D + Web Audio API)",
+  "private": true,
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "start": "node server.mjs"
+  }
+}
