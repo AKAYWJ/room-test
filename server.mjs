@@ -64,13 +64,62 @@ export function createStaticServer(rootDir = ROOT_DIR) {
   });
 }
 
+const BROWSER_UNSAFE_PORTS = new Set([
+  1, 7, 9, 11, 13, 15, 17, 19, 20, 21, 22, 23, 25, 37, 42, 43, 53, 69, 77, 79,
+  87, 95, 101, 102, 103, 104, 109, 110, 111, 113, 115, 117, 119, 123, 135, 137,
+  139, 143, 161, 179, 389, 427, 465, 512, 513, 514, 515, 526, 530, 531, 532,
+  540, 548, 554, 556, 563, 587, 601, 636, 989, 990, 993, 995, 1719, 1720, 1723,
+  2049, 3659, 4045, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6697,
+  10080,
+]);
+
+function nextSafePort(candidate) {
+  let port = candidate;
+  while (BROWSER_UNSAFE_PORTS.has(port)) {
+    port += 1;
+  }
+  return port;
+}
+
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === __filename;
 if (isMain) {
-  const port = Number.parseInt(process.env.PORT || '3000', 10);
+  const DEFAULT_PORT = 3000;
+  const parsedPort = Number.parseInt(process.env.PORT || String(DEFAULT_PORT), 10);
+  let currentPort =
+    Number.isInteger(parsedPort) && parsedPort > 0 && parsedPort <= 65535
+      ? parsedPort
+      : DEFAULT_PORT;
+
+  if (BROWSER_UNSAFE_PORTS.has(currentPort)) {
+    process.stderr.write(
+      `[warn] Port ${currentPort} is blocked by browsers (ERR_UNSAFE_PORT). Switching to ${DEFAULT_PORT}...\n`
+    );
+    currentPort = DEFAULT_PORT;
+  }
+
   const host = process.env.HOST || '127.0.0.1';
   const server = createStaticServer(ROOT_DIR);
+  let retries = 0;
 
-  server.listen(port, host, () => {
-    process.stdout.write(`Tank Battle server running at http://${host}:${port}\n`);
+  server.on('error', (err) => {
+    if (err && err.code === 'EADDRINUSE' && retries < 20) {
+      const nextPort = nextSafePort(currentPort + 1);
+      retries += 1;
+      process.stderr.write(
+        `[warn] Port ${currentPort} is already in use, switching to ${nextPort}...\n`
+      );
+      currentPort = nextPort;
+      server.listen(currentPort, host);
+      return;
+    }
+    throw err;
   });
+
+  server.on('listening', () => {
+    const addr = server.address();
+    const actualPort = typeof addr === 'object' && addr ? addr.port : currentPort;
+    process.stdout.write(`Tank Battle server running at http://${host}:${actualPort}\n`);
+  });
+
+  server.listen(currentPort, host);
 }
